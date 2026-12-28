@@ -1,4 +1,10 @@
 import './globals.css'
+import { isNativeApp } from '../lib/platform'
+
+// The literal env checks let the bundler drop app-only code from web builds.
+const NativeBridge =
+  process.env.NEXT_PUBLIC_APP_TARGET === 'android' ? require('../features/mobile/NativeBridge').default : null
+if (process.env.NEXT_PUBLIC_APP_TARGET === 'android') require('../features/mobile/mobile.css')
 
 export const metadata = {
   title: 'GrowwHigh — Cashflow that climbs',
@@ -10,10 +16,19 @@ export const metadata = {
   },
 }
 
+export const viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  ...(isNativeApp ? { viewportFit: 'cover' } : {}),
+}
+
 export default function RootLayout({ children }) {
   return (
-    <html lang="en">
-      <body>{children}</body>
+    <html lang="en" {...(isNativeApp ? { 'data-app': 'android' } : {})}>
+      <body>
+        {children}
+        {NativeBridge && <NativeBridge />}
+      </body>
     </html>
   )
 }

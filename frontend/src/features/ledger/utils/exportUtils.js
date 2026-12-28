@@ -1,3 +1,5 @@
+import { isNativeApp } from '../../../lib/platform'
+
 const escapeHtml = value =>
   String(value ?? '')
     .replaceAll('&', '&amp;')
@@ -12,7 +14,29 @@ const sanitizePdfText = value =>
     .replaceAll('(', '\\(')
     .replaceAll(')', '\\)')
 
-const triggerDownload = (content, fileName, mimeType) => {
+// Web views cannot download blobs, so the app writes a temporary file and opens the share sheet.
+const shareFile = async (content, fileName) => {
+  const { Filesystem, Directory, Encoding } = await import('@capacitor/filesystem')
+  const { Share } = await import('@capacitor/share')
+  const { uri } = await Filesystem.writeFile({
+    path: fileName.replace(/[^\w.-]+/g, '-'),
+    data: content,
+    directory: Directory.Cache,
+    encoding: Encoding.UTF8,
+  })
+  try {
+    await Share.share({ title: fileName, files: [uri] })
+  } catch (error) {
+    if (!/cancel/i.test(error?.message || '')) throw error
+  }
+}
+
+const triggerDownload = async (content, fileName, mimeType) => {
+  if (isNativeApp) {
+    await shareFile(content, fileName)
+    return
+  }
+
   const blob = new Blob([content], { type: mimeType })
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
@@ -82,7 +106,7 @@ const buildSimplePdf = ({ title, subtitle, rows }) => {
   return pdf
 }
 
-export const downloadFilteredExcel = ({ exportRows, summary, filterSummaryLabel, exportFileBaseName }) => {
+export const downloadFilteredExcel = async ({ exportRows, summary, filterSummaryLabel, exportFileBaseName }) => {
   if (exportRows.length === 0) return false
 
   const tableRows = exportRows
@@ -123,11 +147,11 @@ export const downloadFilteredExcel = ({ exportRows, summary, filterSummaryLabel,
   </body>
 </html>`
 
-  triggerDownload(html, `${exportFileBaseName}.xls`, 'application/vnd.ms-excel;charset=utf-8;')
+  await triggerDownload(html, `${exportFileBaseName}.xls`, 'application/vnd.ms-excel;charset=utf-8;')
   return true
 }
 
-export const downloadFilteredPdf = ({ exportRows, summary, filterSummaryLabel, filterMemberName, exportFileBaseName }) => {
+export const downloadFilteredPdf = async ({ exportRows, summary, filterSummaryLabel, filterMemberName, exportFileBaseName }) => {
   if (exportRows.length === 0) return false
 
   const pdfRows = exportRows.map(row => {
@@ -139,6 +163,6 @@ export const downloadFilteredPdf = ({ exportRows, summary, filterSummaryLabel, f
     subtitle: `${summary.transactionCount} shown | ${filterSummaryLabel} | ${filterMemberName === 'all' ? 'All members' : filterMemberName}`,
     rows: pdfRows,
   })
-  triggerDownload(pdf, `${exportFileBaseName}.pdf`, 'application/pdf')
+  await triggerDownload(pdf, `${exportFileBaseName}.pdf`, 'application/pdf')
   return true
 }

@@ -187,6 +187,31 @@ docker compose up --build
 
 Open http://localhost:3000
 
+## 8. Android app
+
+`frontend/android` is a Capacitor project that packages the same code with a phone layout (`frontend/src/features/mobile`). The web deployment is not affected by it.
+
+### Supabase setup (once)
+
+In `Authentication -> URL Configuration -> Redirect URLs`, add:
+
+- `com.growwhigh.app://auth-callback`
+- `com.growwhigh.app://update-password`
+
+Without these, Google sign-in and password reset return to the website instead of the app.
+
+### Build an APK
+
+You need Node 22+, JDK 21 and the Android SDK (Android Studio includes the last two). With `frontend/.env.local` in place, run from `frontend`:
+
+```bash
+npm install
+npm run android:sync
+cd android && ./gradlew assembleDebug
+```
+
+The APK is written to `frontend/android/app/build/outputs/apk/debug/app-debug.apk`. Run `npm run android:sync` again after every change to the web code. A Play Store release additionally needs your own signing key.
+
 ## Notes
 
 - Users are organization accounts that sign in to the app
