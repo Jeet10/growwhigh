@@ -2160,6 +2160,28 @@ button.cash-out:active {
   color: var(--text);
 }
 
+.toast-stack {
+  position: fixed;
+  top: 18px;
+  right: 18px;
+  z-index: 1200;
+  display: grid;
+  gap: 10px;
+  width: min(360px, calc(100vw - 28px));
+}
+
+.toast-stack .error-toast,
+.toast-stack .success-toast {
+  position: static;
+  width: 100%;
+}
+
+.toast-stack .success-toast {
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(16px);
+  animation: toast-slide-in 180ms ease-out;
+}
+
 @keyframes toast-slide-in {
   from {
     opacity: 0;

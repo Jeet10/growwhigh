@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import BrandLogo from './BrandLogo'
 import { supabase } from '../lib/supabaseClient'
 import AuthScreen from '../features/ledger/components/AuthScreen'
@@ -43,6 +43,8 @@ export default function Home() {
   const [authLoading, setAuthLoading] = useState(true)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [successMessage, setSuccessMessage] = useState('')
+  const successTimeoutRef = useRef(null)
 
   // Pagination States
   const [transactionsOffset, setTransactionsOffset] = useState(0)
@@ -190,6 +192,12 @@ export default function Home() {
     setError(message)
     window.clearTimeout(handleError.timeoutId)
     handleError.timeoutId = window.setTimeout(() => setError(''), 4500)
+  }
+
+  const showSuccess = message => {
+    setSuccessMessage(message)
+    window.clearTimeout(successTimeoutRef.current)
+    successTimeoutRef.current = window.setTimeout(() => setSuccessMessage(''), 4500)
   }
 
   const openConfirmDialog = config => {
@@ -559,29 +567,12 @@ export default function Home() {
     await loadMembers(session.user.id)
   }
 
-  const deleteMember = async memberName => {
+  const deleteMember = memberName => {
     if (!session?.user?.id) return
-
-    const { data: linkedTransactions, error: queryError } = await supabase
-      .from('transactions')
-      .select('id')
-      .eq('owner_id', session.user.id)
-      .eq('member_name', memberName)
-      .limit(1)
-
-    if (queryError) {
-      handleError('Unable to validate member usage.')
-      return
-    }
-
-    if (linkedTransactions?.length) {
-      handleError(`Cannot delete "${memberName}" because the member has transaction history.`)
-      return
-    }
 
     openConfirmDialog({
       title: `Delete ${memberName}?`,
-      message: 'This member will be removed from your organization.',
+      message: 'This member will be removed from your organization. Any existing transactions will stay in the ledger under this name.',
       confirmLabel: 'Delete member',
       tone: 'danger',
       onConfirm: async () => {
@@ -631,6 +622,7 @@ export default function Home() {
       return
     }
 
+    showSuccess(`${transactionType === 'in' ? 'Cash in' : 'Cash out'} of ${formatMoney(value)} added for ${selectedMemberName}.`)
     setAmount('')
     setNote('')
     setTransactionDate('')
@@ -1018,15 +1010,26 @@ export default function Home() {
           </div>
         </div>
 
-        {error && (
-          <div className="error-toast" role="status" aria-live="polite">
-            <span className="error-dot">!</span>
-            <span>{error}</span>
-            <button type="button" onClick={() => setError('')} aria-label="Dismiss message">
-              x
-            </button>
-          </div>
-        )}
+        <div className="toast-stack">
+          {error && (
+            <div className="error-toast" role="status" aria-live="polite">
+              <span className="error-dot">!</span>
+              <span>{error}</span>
+              <button type="button" onClick={() => setError('')} aria-label="Dismiss message">
+                x
+              </button>
+            </div>
+          )}
+          {successMessage && (
+            <div className="success-toast" role="status" aria-live="polite">
+              <span className="success-dot">✓</span>
+              <span>{successMessage}</span>
+              <button type="button" onClick={() => setSuccessMessage('')} aria-label="Dismiss notification">
+                x
+              </button>
+            </div>
+          )}
+        </div>
 
         <div className="main-layout">
           <div className="left-panel">
