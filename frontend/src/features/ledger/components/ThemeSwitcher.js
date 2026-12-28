@@ -148,7 +148,7 @@ export default function ThemeSwitcher({ theme, onChange }) {
   )
 }
 
-function ThemeCard({ themeOption, active, onSelect }) {
+export function ThemeCard({ themeOption, active, onSelect }) {
   return (
     <button
       type="button"

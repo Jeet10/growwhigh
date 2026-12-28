@@ -1,5 +1,6 @@
 import BrandLogo from '../../../app/BrandLogo'
 import ThemeSwitcher from './ThemeSwitcher'
+import { pagePath } from '../../../lib/platform'
 
 export default function AuthScreen({
   theme,
@@ -91,7 +92,7 @@ export default function AuthScreen({
             {authMode === 'sign-in' && (
               <>
                 <div className="forgot-password-row">
-                  <a href="/reset-password" className="forgot-password-link">
+                  <a href={pagePath('/reset-password')} className="forgot-password-link">
                     Forgot password?
                   </a>
                 </div>

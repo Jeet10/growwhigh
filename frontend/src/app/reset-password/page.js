@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { supabase } from '../../lib/supabaseClient'
+import { authRedirectUrl } from '../../lib/platform'
 import BrandLogo from '../BrandLogo'
 import ThemeSwitcher, { DEFAULT_THEME, isValidTheme } from '../../features/ledger/components/ThemeSwitcher'
 
@@ -34,7 +35,7 @@ export default function ResetPasswordPage() {
     setMessage('')
 
     const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-      redirectTo: `${window.location.origin}/update-password`,
+      redirectTo: authRedirectUrl('/update-password'),
     })
 
     setLoading(false)

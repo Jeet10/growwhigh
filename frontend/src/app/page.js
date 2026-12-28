@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import BrandLogo from './BrandLogo'
 import { supabase } from '../lib/supabaseClient'
+import { authRedirectUrl, isNativeApp } from '../lib/platform'
 import AuthScreen from '../features/ledger/components/AuthScreen'
 import DeletedHistoryModal from '../features/ledger/components/DeletedHistoryModal'
 import ProfileModal from '../features/ledger/components/ProfileModal'
@@ -25,6 +26,9 @@ import {
 } from '../features/ledger/utils/ledgerUtils'
 
 const PAGE_SIZE = 200;
+
+// The literal env check lets the bundler drop the app layout from web builds.
+const MobileApp = process.env.NEXT_PUBLIC_APP_TARGET === 'android' ? require('../features/mobile/MobileApp').default : null
 
 export default function Home() {
   const [theme, setTheme] = useState(() => {
@@ -182,6 +186,21 @@ export default function Home() {
     loadWorkspace(session.user.id)
   }, [session?.user?.id])
 
+  // App only: refresh when it returns to the foreground, and show failed deep-link sign-ins.
+  const resumeRef = useRef(null)
+  resumeRef.current = () => session?.user?.id && loadWorkspace(session.user.id)
+  useEffect(() => {
+    if (!isNativeApp) return
+    const onResume = () => resumeRef.current()
+    const onAuthError = event => handleError(event.detail)
+    window.addEventListener('app:resume', onResume)
+    window.addEventListener('app:auth-error', onAuthError)
+    return () => {
+      window.removeEventListener('app:resume', onResume)
+      window.removeEventListener('app:auth-error', onAuthError)
+    }
+  }, [])
+
   useEffect(() => {
     if (filterMemberName === 'all') return
     if (members.some(member => member.name === filterMemberName)) return
@@ -226,6 +245,16 @@ export default function Home() {
     } finally {
       setConfirmSubmitting(false)
     }
+  }
+
+  // Used by the Android back button; returns whether something was closed.
+  const closeTopOverlay = () => {
+    if (confirmDialog) closeConfirmDialog()
+    else if (editingTransaction) setEditingTransaction(null)
+    else if (showProfileModal) setShowProfileModal(false)
+    else if (showDeletedHistoryModal) setShowDeletedHistoryModal(false)
+    else return false
+    return true
   }
 
   const loadWorkspace = async userId => {
@@ -456,15 +485,18 @@ export default function Home() {
     [allTransactions]
   )
 
-  const handleDownloadFilteredExcel = () => {
-    const success = downloadFilteredExcel({ exportRows, summary, filterSummaryLabel, exportFileBaseName })
-    if (!success) handleError('No filtered transactions available to export.')
+  const runExport = async exportFile => {
+    try {
+      const success = await exportFile({ exportRows, summary, filterSummaryLabel, filterMemberName, exportFileBaseName })
+      if (!success) handleError('No filtered transactions available to export.')
+    } catch {
+      handleError('Unable to export transactions.')
+    }
   }
 
-  const handleDownloadFilteredPdf = () => {
-    const success = downloadFilteredPdf({ exportRows, summary, filterSummaryLabel, filterMemberName, exportFileBaseName })
-    if (!success) handleError('No filtered transactions available to export.')
-  }
+  const handleDownloadFilteredExcel = () => runExport(downloadFilteredExcel)
+
+  const handleDownloadFilteredPdf = () => runExport(downloadFilteredPdf)
 
   const submitAuth = async event => {
     event.preventDefault()
@@ -489,6 +521,7 @@ export default function Home() {
           data: {
             org_name: orgName.trim(),
           },
+          ...(isNativeApp ? { emailRedirectTo: authRedirectUrl('/auth-callback') } : {}),
         },
       })
 
@@ -529,17 +562,26 @@ export default function Home() {
   }
 
   const signInWithGoogle = async () => {
-    const redirectTo = typeof window === 'undefined' ? undefined : window.location.origin
+    // Google blocks sign-in inside app web views, so the app uses the system browser
+    // and comes back through a deep link handled in NativeBridge.
+    const redirectTo = isNativeApp ? authRedirectUrl('/auth-callback') : window.location.origin
 
-    const { error: oauthError } = await supabase.auth.signInWithOAuth({
+    const { data, error: oauthError } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
         redirectTo,
+        skipBrowserRedirect: isNativeApp,
       },
     })
 
     if (oauthError) {
       handleError(oauthError.message || 'Unable to continue with Google sign-in.')
+      return
+    }
+
+    if (isNativeApp) {
+      const { Browser } = await import('@capacitor/browser')
+      await Browser.open({ url: data.url })
     }
   }
 
@@ -592,7 +634,7 @@ export default function Home() {
     })
   }
 
-  const addTransaction = async transactionType => {
+  const addTransaction = async (transactionType, onSaved) => {
     if (!session?.user?.id) return
 
     if (!selectedMemberName) {
@@ -623,6 +665,7 @@ export default function Home() {
     }
 
     showSuccess(`${transactionType === 'in' ? 'Cash in' : 'Cash out'} of ${formatMoney(value)} added for ${selectedMemberName}.`)
+    onSaved?.()
     setAmount('')
     setNote('')
     setTransactionDate('')
@@ -899,6 +942,281 @@ export default function Home() {
     />
   }
 
+  // Dialogs and toasts shared by the web and app layouts
+  const overlays = (
+    <>
+        <div className="toast-stack">
+          {error && (
+            <div className="error-toast" role="status" aria-live="polite">
+              <span className="error-dot">!</span>
+              <span>{error}</span>
+              <button type="button" onClick={() => setError('')} aria-label="Dismiss message">
+                x
+              </button>
+            </div>
+          )}
+          {successMessage && (
+            <div className="success-toast" role="status" aria-live="polite">
+              <span className="success-dot">✓</span>
+              <span>{successMessage}</span>
+              <button type="button" onClick={() => setSuccessMessage('')} aria-label="Dismiss notification">
+                x
+              </button>
+            </div>
+          )}
+        </div>
+
+        {editingTransaction && (
+          <div className="modal-overlay">
+            <div className="edit-modal card">
+              <h2>Edit transaction</h2>
+
+              <div className="form-group">
+                <label htmlFor="edit-amount">Amount</label>
+                <input
+                  id="edit-amount"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder="0.00"
+                  value={editingTransaction.amount}
+                  onChange={event => setEditingTransaction({ ...editingTransaction, amount: event.target.value })}
+                />
+              </div>
+
+              <div className="form-group">
+                <label htmlFor="edit-transaction-date">Date and time</label>
+                <input
+                  id="edit-transaction-date"
+                  type="datetime-local"
+                  value={toDateTimeLocalValue(editingTransaction.transaction_date)}
+                  onChange={event => setEditingTransaction({ ...editingTransaction, transaction_date: event.target.value })}
+                />
+              </div>
+
+              <div className="form-group">
+                <label>Member</label>
+                {members.length === 0 ? (
+                  <p className="muted">No members available.</p>
+                ) : (
+                  <div className="chip-list">
+                    {members.map(member => (
+                      <button
+                        key={member.name}
+                        type="button"
+                        className={editingTransaction.member_name === member.name ? 'name-pill active' : 'name-pill'}
+                        onClick={() => setEditingTransaction({ ...editingTransaction, member_name: member.name })}
+                      >
+                        {member.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="form-group">
+                <label htmlFor="edit-note">Note</label>
+                <textarea
+                  id="edit-note"
+                  rows="3"
+                  placeholder="Optional note"
+                  value={editingTransaction.note || ''}
+                  onChange={event => setEditingTransaction({ ...editingTransaction, note: event.target.value })}
+                />
+                {editNoteSuggestions.length > 0 && (
+                  <div className="note-suggestions" role="listbox" aria-label="Suggested notes">
+                    <span className="note-suggestions-label">Use a previous note</span>
+                    <div className="note-suggestion-list">
+                      {editNoteSuggestions.map(noteOption => (
+                        <button
+                          key={noteOption.normalized}
+                          type="button"
+                          className="note-suggestion-chip"
+                          onClick={() => setEditingTransaction({ ...editingTransaction, note: noteOption.value })}
+                        >
+                          {noteOption.value}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="form-group">
+                <label>Type</label>
+                <div className="button-group">
+                  <button
+                    className={editingTransaction.type === 'in' ? 'cash-in' : 'secondary'}
+                    type="button"
+                    onClick={() => setEditingTransaction({ ...editingTransaction, type: 'in' })}
+                    style={{ flex: 1 }}
+                  >
+                    Cash In
+                  </button>
+                  <button
+                    className={editingTransaction.type === 'out' ? 'cash-out' : 'secondary'}
+                    type="button"
+                    onClick={() => setEditingTransaction({ ...editingTransaction, type: 'out' })}
+                    style={{ flex: 1 }}
+                  >
+                    Cash Out
+                  </button>
+                </div>
+              </div>
+
+              <div className="button-group" style={{ marginTop: '24px' }}>
+                <button className="primary" type="button" onClick={updateTransaction}>
+                  Update transaction
+                </button>
+                <button className="secondary" type="button" onClick={() => setEditingTransaction(null)}>
+                  Cancel
+                </button>
+              </div>
+              {isNativeApp && (
+                <button
+                  className="danger m-wide"
+                  type="button"
+                  onClick={() => {
+                    deleteTransaction(editingTransaction.id)
+                    setEditingTransaction(null)
+                  }}
+                >
+                  Delete transaction
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        <ProfileModal
+          isOpen={showProfileModal}
+          onClose={() => setShowProfileModal(false)}
+          userId={currentUser.id}
+          currentLogoUrl={orgLogoUrl ? `${orgLogoUrl}?t=${Date.now()}` : null}
+          hasLogo={hasOrgLogo}
+          onLogoUpdate={(newUrl) => {
+            setOrgLogoUrl(newUrl)
+            setHasOrgLogo(!!newUrl)
+          }}
+        />
+
+        <DeletedHistoryModal
+          show={showDeletedHistoryModal}
+          onClose={() => setShowDeletedHistoryModal(false)}
+          deletedTransactions={deletedTransactions}
+          allVisibleDeletedTransactionsSelected={allVisibleDeletedTransactionsSelected}
+          toggleAllDeletedTransactionSelection={toggleAllDeletedTransactionSelection}
+          selectedVisibleDeletedTransactionIds={selectedVisibleDeletedTransactionIds}
+          restoreSelectedTransactions={restoreSelectedTransactions}
+          restoreAllDeletedTransactions={restoreAllDeletedTransactions}
+          selectedDeletedTransactionIds={selectedDeletedTransactionIds}
+          toggleDeletedTransactionSelection={toggleDeletedTransactionSelection}
+          restoreTransaction={restoreTransaction}
+          restoreEvents={restoreEvents}
+        />
+
+        {confirmDialog && (
+          <div className="modal-overlay confirm-overlay" role="presentation">
+            <div className={`card confirm-modal ${confirmDialog.tone === 'danger' ? 'danger-confirm' : confirmDialog.tone === 'success' ? 'success-confirm' : ''}`} role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+              <div className="confirm-icon" aria-hidden="true">
+                {confirmDialog.tone === 'danger' ? '!' : confirmDialog.tone === 'success' ? 'OK' : '?'}
+              </div>
+              <div className="confirm-copy">
+                <h2 id="confirm-title">{confirmDialog.title}</h2>
+                <p>{confirmDialog.message}</p>
+              </div>
+              <div className="confirm-actions">
+                <button className="secondary" type="button" onClick={closeConfirmDialog} disabled={confirmSubmitting}>
+                  {confirmDialog.cancelLabel}
+                </button>
+                <button
+                  className={confirmDialog.tone === 'danger' ? 'danger' : 'primary'}
+                  type="button"
+                  onClick={runConfirmedAction}
+                  disabled={confirmSubmitting}
+                >
+                  {confirmSubmitting ? 'Please wait...' : confirmDialog.confirmLabel}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+    </>
+  )
+
+  if (MobileApp) {
+    return (
+      <MobileApp
+        app={{
+          currentUser,
+          summary,
+          transactions: allTransactions,
+          members,
+          loading,
+          overlays,
+          refresh: () => loadWorkspace(session.user.id),
+          closeTopOverlay,
+          activeFilterCount,
+          activeRange,
+          filterSummaryLabel,
+          clearFilters,
+          filters: {
+            type: filterTransactionType,
+            setType: setFilterTransactionType,
+            datePreset: filterDatePreset,
+            setDatePreset: setFilterDatePreset,
+            startDate: filterStartDate,
+            setStartDate: setFilterStartDate,
+            endDate: filterEndDate,
+            setEndDate: setFilterEndDate,
+            memberName: filterMemberName,
+            setMemberName: setFilterMemberName,
+            note: filterNote,
+            setNote: setFilterNote,
+          },
+          selectedIds: selectedVisibleTransactionIds,
+          toggleSelection: toggleTransactionSelection,
+          toggleAll: toggleVisibleTransactionSelection,
+          deleteSelected: deleteSelectedTransactions,
+          editTransaction: setEditingTransaction,
+          hasMore: hasMoreTransactions,
+          loadMore: () => loadTransactions(session.user.id, true),
+          loadingMore: loadingMoreTransactions,
+          totalCount: totalTransactionsCount,
+          exportExcel: handleDownloadFilteredExcel,
+          exportPdf: handleDownloadFilteredPdf,
+          addTransaction,
+          amount,
+          setAmount,
+          note,
+          setNote,
+          noteSuggestions,
+          transactionDate,
+          setTransactionDate,
+          selectedMemberName,
+          setSelectedMemberName,
+          newMember,
+          setNewMember,
+          addMember,
+          deleteMember,
+          orgLogoUrl,
+          openProfile: () => setShowProfileModal(true),
+          openDeletedHistory: () => setShowDeletedHistoryModal(true),
+          deletedCount: totalDeletedCount,
+          signOut: () =>
+            openConfirmDialog({
+              title: 'Sign out?',
+              message: 'You will need to sign in again to see your ledger.',
+              confirmLabel: 'Sign out',
+              onConfirm: signOut,
+            }),
+          theme,
+          setTheme: handleThemeChange,
+        }}
+      />
+    )
+  }
+
   return (
     <main className="main-shell">
       <div className="container">
@@ -1008,27 +1326,6 @@ export default function Home() {
             <strong>{formatMoney(summary.totalOut)}</strong>
             <span className="badge">spent money</span>
           </div>
-        </div>
-
-        <div className="toast-stack">
-          {error && (
-            <div className="error-toast" role="status" aria-live="polite">
-              <span className="error-dot">!</span>
-              <span>{error}</span>
-              <button type="button" onClick={() => setError('')} aria-label="Dismiss message">
-                x
-              </button>
-            </div>
-          )}
-          {successMessage && (
-            <div className="success-toast" role="status" aria-live="polite">
-              <span className="success-dot">✓</span>
-              <span>{successMessage}</span>
-              <button type="button" onClick={() => setSuccessMessage('')} aria-label="Dismiss notification">
-                x
-              </button>
-            </div>
-          )}
         </div>
 
         <div className="main-layout">
@@ -1353,116 +1650,6 @@ export default function Home() {
           </div>
         </div>
 
-        {editingTransaction && (
-          <div className="modal-overlay">
-            <div className="edit-modal card">
-              <h2>Edit transaction</h2>
-
-              <div className="form-group">
-                <label htmlFor="edit-amount">Amount</label>
-                <input
-                  id="edit-amount"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  placeholder="0.00"
-                  value={editingTransaction.amount}
-                  onChange={event => setEditingTransaction({ ...editingTransaction, amount: event.target.value })}
-                />
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="edit-transaction-date">Date and time</label>
-                <input
-                  id="edit-transaction-date"
-                  type="datetime-local"
-                  value={toDateTimeLocalValue(editingTransaction.transaction_date)}
-                  onChange={event => setEditingTransaction({ ...editingTransaction, transaction_date: event.target.value })}
-                />
-              </div>
-
-              <div className="form-group">
-                <label>Member</label>
-                {members.length === 0 ? (
-                  <p className="muted">No members available.</p>
-                ) : (
-                  <div className="chip-list">
-                    {members.map(member => (
-                      <button
-                        key={member.name}
-                        type="button"
-                        className={editingTransaction.member_name === member.name ? 'name-pill active' : 'name-pill'}
-                        onClick={() => setEditingTransaction({ ...editingTransaction, member_name: member.name })}
-                      >
-                        {member.name}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="edit-note">Note</label>
-                <textarea
-                  id="edit-note"
-                  rows="3"
-                  placeholder="Optional note"
-                  value={editingTransaction.note || ''}
-                  onChange={event => setEditingTransaction({ ...editingTransaction, note: event.target.value })}
-                />
-                {editNoteSuggestions.length > 0 && (
-                  <div className="note-suggestions" role="listbox" aria-label="Suggested notes">
-                    <span className="note-suggestions-label">Use a previous note</span>
-                    <div className="note-suggestion-list">
-                      {editNoteSuggestions.map(noteOption => (
-                        <button
-                          key={noteOption.normalized}
-                          type="button"
-                          className="note-suggestion-chip"
-                          onClick={() => setEditingTransaction({ ...editingTransaction, note: noteOption.value })}
-                        >
-                          {noteOption.value}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <div className="form-group">
-                <label>Type</label>
-                <div className="button-group">
-                  <button
-                    className={editingTransaction.type === 'in' ? 'cash-in' : 'secondary'}
-                    type="button"
-                    onClick={() => setEditingTransaction({ ...editingTransaction, type: 'in' })}
-                    style={{ flex: 1 }}
-                  >
-                    Cash In
-                  </button>
-                  <button
-                    className={editingTransaction.type === 'out' ? 'cash-out' : 'secondary'}
-                    type="button"
-                    onClick={() => setEditingTransaction({ ...editingTransaction, type: 'out' })}
-                    style={{ flex: 1 }}
-                  >
-                    Cash Out
-                  </button>
-                </div>
-              </div>
-
-              <div className="button-group" style={{ marginTop: '24px' }}>
-                <button className="primary" type="button" onClick={updateTransaction}>
-                  Update transaction
-                </button>
-                <button className="secondary" type="button" onClick={() => setEditingTransaction(null)}>
-                  Cancel
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
         {showMembersModal && (
           <div className="modal-overlay">
             <div className="edit-modal card names-modal">
@@ -1517,59 +1704,7 @@ export default function Home() {
           </div>
         )}
 
-        <ProfileModal
-          isOpen={showProfileModal}
-          onClose={() => setShowProfileModal(false)}
-          userId={currentUser.id}
-          currentLogoUrl={orgLogoUrl ? `${orgLogoUrl}?t=${Date.now()}` : null}
-          hasLogo={hasOrgLogo}
-          onLogoUpdate={(newUrl) => {
-            setOrgLogoUrl(newUrl)
-            setHasOrgLogo(!!newUrl)
-          }}
-        />
-
-        <DeletedHistoryModal
-          show={showDeletedHistoryModal}
-          onClose={() => setShowDeletedHistoryModal(false)}
-          deletedTransactions={deletedTransactions}
-          allVisibleDeletedTransactionsSelected={allVisibleDeletedTransactionsSelected}
-          toggleAllDeletedTransactionSelection={toggleAllDeletedTransactionSelection}
-          selectedVisibleDeletedTransactionIds={selectedVisibleDeletedTransactionIds}
-          restoreSelectedTransactions={restoreSelectedTransactions}
-          restoreAllDeletedTransactions={restoreAllDeletedTransactions}
-          selectedDeletedTransactionIds={selectedDeletedTransactionIds}
-          toggleDeletedTransactionSelection={toggleDeletedTransactionSelection}
-          restoreTransaction={restoreTransaction}
-          restoreEvents={restoreEvents}
-        />
-
-        {confirmDialog && (
-          <div className="modal-overlay confirm-overlay" role="presentation">
-            <div className={`card confirm-modal ${confirmDialog.tone === 'danger' ? 'danger-confirm' : confirmDialog.tone === 'success' ? 'success-confirm' : ''}`} role="dialog" aria-modal="true" aria-labelledby="confirm-title">
-              <div className="confirm-icon" aria-hidden="true">
-                {confirmDialog.tone === 'danger' ? '!' : confirmDialog.tone === 'success' ? 'OK' : '?'}
-              </div>
-              <div className="confirm-copy">
-                <h2 id="confirm-title">{confirmDialog.title}</h2>
-                <p>{confirmDialog.message}</p>
-              </div>
-              <div className="confirm-actions">
-                <button className="secondary" type="button" onClick={closeConfirmDialog} disabled={confirmSubmitting}>
-                  {confirmDialog.cancelLabel}
-                </button>
-                <button
-                  className={confirmDialog.tone === 'danger' ? 'danger' : 'primary'}
-                  type="button"
-                  onClick={runConfirmedAction}
-                  disabled={confirmSubmitting}
-                >
-                  {confirmSubmitting ? 'Please wait...' : confirmDialog.confirmLabel}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+        {overlays}
       </div>
     </main>
   )
