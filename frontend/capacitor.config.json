@@ -2,7 +2,7 @@
   "appId": "com.growwhigh.app",
   "appName": "GrowwHigh",
   "webDir": "out",
-  "backgroundColor": "#020617",
+  "backgroundColor": "#070a18",
   "plugins": {
     "SystemBars": {
       "initialViewportFitValueHint": "cover",

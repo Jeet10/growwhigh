@@ -1,4 +1,5 @@
 import './globals.css'
+import './glass.css'
 import { isNativeApp } from '../lib/platform'
 
 // The literal env checks let the bundler drop app-only code from web builds.

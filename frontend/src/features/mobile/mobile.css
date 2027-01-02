@@ -2,7 +2,9 @@
 html[data-app='android'] {
   --safe-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
   --safe-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
-  --nav-height: 64px;
+  --nav-height: 66px;
+  --nav-gap: calc(var(--safe-bottom) + 12px);
+  --topbar-height: calc(var(--safe-top) + 64px);
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -48,22 +50,58 @@ html[data-app='android'] .auth-card {
   border: 0;
   box-shadow: none;
   padding: 0;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* Glass surfaces (see app/glass.css) */
+.m-hero,
+.m-list,
+.m-nav,
+.m-app .m-toolbar input,
+.m-app .m-icon-btn:not(.m-danger) {
+  border: 0;
+  background: linear-gradient(160deg, var(--glass-strong), var(--glass) 45%);
+  box-shadow: var(--glass-edge), var(--shadow);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
 }
 
 /* Shell */
 .m-app {
+  position: relative;
   height: 100%;
   display: flex;
   flex-direction: column;
 }
 
 .m-topbar {
-  flex: none;
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 5;
+  height: var(--topbar-height);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   padding: calc(var(--safe-top) + 10px) 16px 10px;
+}
+
+/* Content scrolls under the bar and fades out */
+.m-topbar::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 -14px;
+  z-index: -1;
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  -webkit-mask-image: linear-gradient(#000 70%, transparent);
+  mask-image: linear-gradient(#000 70%, transparent);
+  pointer-events: none;
+}
+
+.m-topbar .brand-logo {
+  align-items: center;
 }
 
 .m-topbar h1 {
@@ -87,7 +125,7 @@ html[data-app='android'] .auth-card {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 6px 16px 40px;
+  padding: calc(var(--topbar-height) + 6px) 16px calc(var(--nav-height) + var(--nav-gap) + 28px);
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -106,14 +144,12 @@ html[data-app='android'] .auth-card {
   width: 44px;
   height: 44px;
   padding: 0;
-  border: 0;
-  border-radius: 14px;
-  background: var(--surface-glass);
+  border-radius: 50%;
   color: var(--text);
-  box-shadow: none;
 }
 
 .m-app .m-icon-btn.m-danger {
+  border: 0;
   background: none;
   color: var(--debit-text);
 }
@@ -145,9 +181,7 @@ html[data-app='android'] .auth-card {
   display: grid;
   gap: 6px;
   padding: 22px 20px 18px;
-  border-radius: 24px;
-  color: #fff;
-  background: linear-gradient(135deg, color-mix(in srgb, var(--accent-strong) 88%, #000), color-mix(in srgb, var(--accent) 72%, #000));
+  border-radius: 32px;
 }
 
 .m-hero > strong {
@@ -159,7 +193,7 @@ html[data-app='android'] .auth-card {
 
 .m-hero small,
 .m-hero > span {
-  opacity: 0.88;
+  color: var(--muted);
 }
 
 .m-hero-split {
@@ -174,8 +208,9 @@ html[data-app='android'] .auth-card {
   gap: 4px;
   min-width: 0;
   padding: 12px;
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.14);
+  border-radius: 20px;
+  background: var(--surface-glass);
+  box-shadow: inset 0 0 0 1px var(--border);
 }
 
 .m-hero-split span {
@@ -217,9 +252,7 @@ html[data-app='android'] .auth-card {
 /* Lists */
 .m-list {
   overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 20px;
-  background: var(--surface-card);
+  border-radius: 28px;
 }
 
 .m-app .m-row {
@@ -257,7 +290,7 @@ html[data-app='android'] .auth-card {
   justify-content: center;
   width: 40px;
   height: 40px;
-  border-radius: 13px;
+  border-radius: 50%;
 }
 
 .m-row-icon:not(.credit):not(.debit) {
@@ -280,7 +313,7 @@ html[data-app='android'] .auth-card {
 
 .m-check.on {
   border-color: var(--accent);
-  background: var(--accent);
+  background: var(--accent-strong);
   color: #fff;
 }
 
@@ -351,6 +384,8 @@ html[data-app='android'] .auth-card {
   min-width: 0;
   height: 44px;
   margin: 0;
+  padding-inline: 18px;
+  border-radius: 999px;
 }
 
 .m-toolbar button.primary {
@@ -363,8 +398,8 @@ html[data-app='android'] .auth-card {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 2px 14px;
-  border-radius: 14px;
+  padding: 2px 16px;
+  border-radius: 999px;
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   font-size: 0.88rem;
 }
@@ -389,7 +424,7 @@ html[data-app='android'] .auth-card {
   width: 56px;
   height: 56px;
   flex: none;
-  border-radius: 18px;
+  border-radius: 50%;
   object-fit: cover;
   font-size: 1.4rem;
 }
@@ -402,15 +437,15 @@ html[data-app='android'] .auth-card {
 
 /* Bottom navigation */
 .m-nav {
-  position: relative;
-  flex: none;
+  position: absolute;
+  inset: auto 14px var(--nav-gap);
+  z-index: 5;
   display: grid;
   grid-template-columns: repeat(5, 1fr);
   align-items: center;
-  height: calc(var(--nav-height) + var(--safe-bottom));
-  padding: 0 6px var(--safe-bottom);
-  border-top: 1px solid var(--border);
-  background: var(--surface);
+  height: var(--nav-height);
+  padding: 5px;
+  border-radius: 999px;
 }
 
 .m-app .m-nav > button:not(.m-fab):not(.secondary):not(.danger) {
@@ -422,14 +457,17 @@ html[data-app='android'] .auth-card {
   gap: 4px;
   padding: 0;
   border: 0;
+  border-radius: 999px;
   background: none;
   box-shadow: none;
-  color: var(--muted);
+  color: var(--text);
   font-size: 0.74rem;
   font-weight: 600;
 }
 
-.m-app .m-nav > button.active:not(.m-fab) {
+.m-app .m-nav > button.active:not(.m-fab):not(.secondary):not(.danger) {
+  background: var(--glass-strong);
+  box-shadow: var(--glass-edge);
   color: var(--accent);
 }
 
@@ -443,22 +481,26 @@ html[data-app='android'] .auth-card {
   height: 54px;
   padding: 0;
   border: 0;
-  border-radius: 18px;
-  background: var(--accent);
+  border-radius: 50%;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--accent-strong) 78%, #fff), var(--accent-strong) 60%);
+  box-shadow: var(--fill-edge), 0 8px 20px color-mix(in srgb, var(--accent-strong) 40%, transparent);
   color: #fff;
 }
 
 .m-nav.m-selection {
   grid-template-columns: 1fr 1fr;
-  gap: 12px;
-  padding-inline: 16px;
+  gap: 10px;
+  padding-inline: 10px;
 }
 
-/* Dialogs become bottom sheets */
+.m-app .m-nav.m-selection > button {
+  height: 48px;
+}
+
+/* Dialogs become floating sheets */
 html[data-app='android'] .modal-overlay {
   align-items: flex-end;
-  padding: calc(var(--safe-top) + 16px) 0 0;
-  background: rgba(0, 0, 0, 0.6);
+  padding: calc(var(--safe-top) + 16px) 10px calc(var(--safe-bottom) + 10px);
 }
 
 html[data-app='android'] .modal-overlay > .card {
@@ -466,10 +508,8 @@ html[data-app='android'] .modal-overlay > .card {
   max-width: none;
   max-height: 100%;
   overflow-y: auto;
-  padding: 20px 18px calc(var(--safe-bottom) + 20px);
-  border-width: 1px 0 0;
-  border-radius: 24px 24px 0 0;
-  background: var(--surface);
+  padding: 20px 18px;
+  border-radius: 34px;
   animation: m-sheet-in 200ms ease-out;
 }
 
@@ -481,6 +521,8 @@ html[data-app='android'] .confirm-actions {
 html[data-app='android'] .button-group > button {
   flex: 1;
   min-height: 48px;
+  padding-inline: 12px;
+  white-space: nowrap;
 }
 
 /* Solid primary buttons: the web hover effects do not suit touch */
@@ -491,18 +533,14 @@ html[data-app='android'] .upload-btn:hover {
   border: 0;
   background: var(--accent-strong);
   color: #fff;
-  box-shadow: none;
+  box-shadow: var(--fill-edge);
   transform: none;
-}
-
-html[data-app='android'] button.primary::before {
-  content: none;
 }
 
 html[data-app='android'] .upload-btn {
   min-height: 48px;
   padding: 0 22px;
-  border-radius: 14px;
+  border-radius: 999px;
 }
 
 html[data-app='android'] .edit-modal > .danger.m-wide,

@@ -1,27 +1,22 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabaseClient'
 import { authRedirectUrl } from '../../lib/platform'
 import BrandLogo from '../BrandLogo'
-import ThemeSwitcher, { DEFAULT_THEME, isValidTheme } from '../../features/ledger/components/ThemeSwitcher'
+import ThemeSwitcher, { getSavedTheme, isValidTheme } from '../../features/ledger/components/ThemeSwitcher'
 
 export default function ResetPasswordPage() {
   const [email, setEmail] = useState('')
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
-  const [theme, setTheme] = useState(() => {
-    if (typeof window === 'undefined') return DEFAULT_THEME
-    const savedTheme =
-      window.localStorage.getItem('growwhigh-theme') ||
-      window.localStorage.getItem('growhigh-theme') ||
-      window.localStorage.getItem('ledgerly-theme')
-    if (isValidTheme(savedTheme)) return savedTheme
-    if (savedTheme === 'dark') return 'midnight'
-    if (savedTheme === 'light') return 'daylight'
-    return DEFAULT_THEME
-  })
+  const [theme, setTheme] = useState(getSavedTheme)
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme)
+    window.localStorage.setItem('growwhigh-theme', theme)
+  }, [theme])
 
   const handleSubmit = async (e) => {
     e.preventDefault()
@@ -49,12 +44,7 @@ export default function ResetPasswordPage() {
   }
 
   const handleThemeChange = nextTheme => {
-    if (!isValidTheme(nextTheme)) return
-    setTheme(nextTheme)
-    if (typeof window !== 'undefined') {
-      document.documentElement.setAttribute('data-theme', nextTheme)
-      window.localStorage.setItem('growwhigh-theme', nextTheme)
-    }
+    if (isValidTheme(nextTheme)) setTheme(nextTheme)
   }
 
   return (

@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '../../lib/supabaseClient'
 import BrandLogo from '../BrandLogo'
-import ThemeSwitcher, { DEFAULT_THEME, isValidTheme } from '../../features/ledger/components/ThemeSwitcher'
+import ThemeSwitcher, { getSavedTheme, isValidTheme } from '../../features/ledger/components/ThemeSwitcher'
 
 export default function UpdatePasswordPage() {
   const [password, setPassword] = useState('')
@@ -13,17 +13,7 @@ export default function UpdatePasswordPage() {
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const router = useRouter()
-  const [theme, setTheme] = useState(() => {
-    if (typeof window === 'undefined') return DEFAULT_THEME
-    const savedTheme =
-      window.localStorage.getItem('growwhigh-theme') ||
-      window.localStorage.getItem('growhigh-theme') ||
-      window.localStorage.getItem('ledgerly-theme')
-    if (isValidTheme(savedTheme)) return savedTheme
-    if (savedTheme === 'dark') return 'midnight'
-    if (savedTheme === 'light') return 'daylight'
-    return DEFAULT_THEME
-  })
+  const [theme, setTheme] = useState(getSavedTheme)
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme)
