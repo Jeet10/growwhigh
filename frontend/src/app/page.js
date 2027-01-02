@@ -7,7 +7,7 @@ import { authRedirectUrl, isNativeApp } from '../lib/platform'
 import AuthScreen from '../features/ledger/components/AuthScreen'
 import DeletedHistoryModal from '../features/ledger/components/DeletedHistoryModal'
 import ProfileModal from '../features/ledger/components/ProfileModal'
-import ThemeSwitcher, { DEFAULT_THEME, isValidTheme } from '../features/ledger/components/ThemeSwitcher'
+import ThemeSwitcher, { getSavedTheme, isValidTheme } from '../features/ledger/components/ThemeSwitcher'
 import { fetchDeletedTransactions, fetchMembers, fetchRestoreEvents, fetchTransactions, fetchLedgerSummary } from '../features/ledger/services/ledgerService'
 import { downloadFilteredExcel, downloadFilteredPdf } from '../features/ledger/utils/exportUtils'
 import {
@@ -31,18 +31,7 @@ const PAGE_SIZE = 200;
 const MobileApp = process.env.NEXT_PUBLIC_APP_TARGET === 'android' ? require('../features/mobile/MobileApp').default : null
 
 export default function Home() {
-  const [theme, setTheme] = useState(() => {
-    if (typeof window === 'undefined') return DEFAULT_THEME
-
-    const savedTheme =
-      window.localStorage.getItem('growwhigh-theme') ||
-      window.localStorage.getItem('growhigh-theme') ||
-      window.localStorage.getItem('ledgerly-theme')
-    if (isValidTheme(savedTheme)) return savedTheme
-    if (savedTheme === 'dark') return 'midnight'
-    if (savedTheme === 'light') return 'daylight'
-    return DEFAULT_THEME
-  })
+  const [theme, setTheme] = useState(getSavedTheme)
   const [session, setSession] = useState(null)
   const [authLoading, setAuthLoading] = useState(true)
   const [loading, setLoading] = useState(false)
